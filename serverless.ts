@@ -22,6 +22,11 @@ const serverlessConfiguration: AWS = {
       minimumCompressionSize: 1024,
       shouldStartNameWithService: true,
     },
+    // X-Ray tracing for the function and the API stage
+    tracing: {
+      lambda: true,
+      apiGateway: true,
+    },
     vpc: {
       securityGroupIds: ['${self:custom.infra.securityGroupIds}'],
       subnetIds: "${self:custom.infra.subnetIds}" as unknown as string[]
@@ -36,6 +41,19 @@ const serverlessConfiguration: AWS = {
         roleManagedExternally: true,
         role: "${ssm:/${self:custom.project}/${self:provider.stage}/cloudwatch-log-role-arn}"
       }
+    },
+    // email the team on every stack event (the topic only exists in the prod account)
+    notificationArns:
+      "${self:custom.stackNotificationArns.${self:provider.stage}, self:custom.stackNotificationArns.default}" as unknown as string[],
+    // CloudWatch Lambda Insights (enhanced monitoring). Like X-Ray, it needs outbound HTTPS from
+    // the VPC, which the NAT gateway provides
+    layers: [
+      "arn:aws:lambda:${self:provider.region}:580247275435:layer:LambdaInsightsExtension:66",
+    ],
+    iam: {
+      role: {
+        managedPolicies: ["arn:aws:iam::aws:policy/CloudWatchLambdaInsightsExecutionRolePolicy"],
+      },
     },
     environment: {
       AWS_NODEJS_CONNECTION_REUSE_ENABLED: "1",
@@ -91,6 +109,10 @@ const serverlessConfiguration: AWS = {
     },
     // max requests per IP in any 5 minute window before WAF blocks the client
     rateLimitPer5Min: "${env:RATE_LIMIT_PER_5_MIN, 300}",
+    stackNotificationArns: {
+      prod: ["arn:aws:sns:ap-southeast-1:543927034483:cloudformation-stack-events"],
+      default: [],
+    },
   },
   resources: {
     Resources: {
