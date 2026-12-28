@@ -15,6 +15,11 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # prod only deploys from master: the prod AWS role only trusts runs on master
+    if: github.event.inputs.stage != 'prod' || github.ref == 'refs/heads/master'
+    permissions:
+      contents: read
+      id-token: write # lets the job request a GitHub OIDC token to assume the AWS role
     
     steps:
       - name: Checkout code
@@ -33,12 +38,12 @@ jobs:
       - name: Run tests
         run: npm test
       
-      - name: Configure AWS credentials
+      - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
-        # dev and prod are separate AWS accounts; dev uses the DEV_-prefixed secrets
+        # dev and prod are separate AWS accounts; each stage assumes its own role through OIDC
         with:
-          aws-access-key-id: ${{ github.event.inputs.stage == 'prod' && secrets.AWS_ACCESS_KEY_ID || secrets.DEV_AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ github.event.inputs.stage == 'prod' && secrets.AWS_SECRET_ACCESS_KEY || secrets.DEV_AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ github.event.inputs.stage == 'prod' && secrets.AWS_LAMBDA_ROLE_ARN_PROD || secrets.AWS_LAMBDA_ROLE_ARN_DEV }}
+          role-session-name: opencerts-doh-${{ github.event.inputs.stage || 'dev' }}-${{ github.run_id }}
           aws-region: ${{ secrets.AWS_REGION }}
       
       - name: Deploy with Serverless Framework
